@@ -4,8 +4,7 @@ import com.example.receiptocr.entity.AdjustmentType;
 import com.example.receiptocr.entity.ItemKind;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
+
 import java.util.UUID;
 
 public class ReceiptItemDto {
@@ -20,7 +19,6 @@ public class ReceiptItemDto {
     private BigDecimal price;
     private BigDecimal amount;
     private Integer sortOrder;
-    private List<ReceiptItemDto> children = new ArrayList<>();
 
     public ReceiptItemDto() {
     }
@@ -103,20 +101,5 @@ public class ReceiptItemDto {
 
     public void setSortOrder(Integer sortOrder) {
         this.sortOrder = sortOrder;
-    }
-
-    public List<ReceiptItemDto> getChildren() {
-        return children;
-    }
-
-    public void setChildren(List<ReceiptItemDto> children) {
-        this.children = children;
-    }
-
-    public void addChild(ReceiptItemDto child) {
-        if (this.children == null) {
-            this.children = new ArrayList<>();
-        }
-        this.children.add(child);
     }
 }

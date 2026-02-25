@@ -23,7 +23,7 @@ public class ReceiptDto {
     private BigDecimal otherFees;
     private BigDecimal total;
 
-    private List<ReceiptItemDto> items = new ArrayList<>();
+    private List<ReceiptItemDto> responseData = new ArrayList<>();
 
     public ReceiptDto() {
     }
@@ -116,11 +116,11 @@ public class ReceiptDto {
         this.total = total;
     }
 
-    public List<ReceiptItemDto> getItems() {
-        return items;
+    public List<ReceiptItemDto> getResponseData() {
+        return responseData;
     }
 
-    public void setItems(List<ReceiptItemDto> items) {
-        this.items = items;
+    public void setResponseData(List<ReceiptItemDto> responseData) {
+        this.responseData = responseData;
     }
 }

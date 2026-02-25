@@ -8,7 +8,11 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import com.example.receiptocr.dto.ReceiptItemDto;
 
 @Entity
 @Table(name = "receipts")
@@ -40,6 +44,10 @@ public class ReceiptEntity {
 
     @LastModifiedDate
     private Instant updatedAt;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private List<ReceiptItemDto> responseData;
 
     // Getters and Setters omitted for brevity except when needed, wait I must
     // include all.
@@ -146,5 +154,13 @@ public class ReceiptEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public List<ReceiptItemDto> getResponseData() {
+        return responseData;
+    }
+
+    public void setResponseData(List<ReceiptItemDto> responseData) {
+        this.responseData = responseData;
     }
 }

@@ -7,9 +7,7 @@ import com.example.receiptocr.dto.ReceiptItem;
 import com.example.receiptocr.entity.AdjustmentType;
 import com.example.receiptocr.entity.ItemKind;
 import com.example.receiptocr.entity.ReceiptEntity;
-import com.example.receiptocr.entity.ReceiptItemEntity;
 import com.example.receiptocr.entity.ReceiptStatus;
-import com.example.receiptocr.repository.ReceiptItemRepository;
 import com.example.receiptocr.repository.ReceiptRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,14 +27,11 @@ public class ReceiptServiceImpl implements ReceiptService {
 
     private final ReceiptOcrService ocrService;
     private final ReceiptRepository receiptRepository;
-    private final ReceiptItemRepository itemRepository;
 
     public ReceiptServiceImpl(ReceiptOcrService ocrService,
-            ReceiptRepository receiptRepository,
-            ReceiptItemRepository itemRepository) {
+            ReceiptRepository receiptRepository) {
         this.ocrService = ocrService;
         this.receiptRepository = receiptRepository;
-        this.itemRepository = itemRepository;
     }
 
     @Override
@@ -63,28 +58,30 @@ public class ReceiptServiceImpl implements ReceiptService {
         receipt.setOtherFees(toBigDecimal(ocrResult.getOtherFees()));
         receipt.setTotal(toBigDecimal(ocrResult.getTotal()));
 
-        receipt = receiptRepository.save(receipt);
-
-        // 3. Map items and save them
+        // 3. Map items and attach them to receipt
         AtomicInteger sortOrderCounter = new AtomicInteger(0);
+        List<ReceiptItemDto> items = new ArrayList<>();
         if (ocrResult.getItems() != null) {
             for (ReceiptItem ocrItem : ocrResult.getItems()) {
-                saveOcrItemHierarchy(ocrItem, null, receipt, sortOrderCounter);
+                mapOcrItemHierarchy(ocrItem, null, items, sortOrderCounter);
             }
         }
+        receipt.setResponseData(items);
 
-        // 4. Return the constructed DTO
+        // 4. Save to db
+        receipt = receiptRepository.save(receipt);
+
+        // 5. Return the constructed DTO
         return getReceipt(receipt.getId());
     }
 
-    private void saveOcrItemHierarchy(ReceiptItem ocrItem, ReceiptItemEntity parent, ReceiptEntity receipt,
+    private void mapOcrItemHierarchy(ReceiptItem ocrItem, UUID parentId, List<ReceiptItemDto> items,
             AtomicInteger order) {
-        ReceiptItemEntity item = new ReceiptItemEntity();
-        item.setReceipt(receipt);
-        item.setParentItem(parent);
+        ReceiptItemDto item = new ReceiptItemDto();
+        item.setId(UUID.randomUUID());
+        item.setParentId(parentId);
         item.setSortOrder(order.getAndIncrement());
 
-        // Basic mapping for kind and adjustmentType based on strings
         if ("ADJUSTMENT".equalsIgnoreCase(ocrItem.getKind())) {
             item.setKind(ItemKind.ADJUSTMENT);
             item.setAdjustmentType(mapAdjustmentType(ocrItem.getAdjustmentType()));
@@ -98,11 +95,11 @@ public class ReceiptServiceImpl implements ReceiptService {
         item.setPrice(toBigDecimal(ocrItem.getPrice()));
         item.setAmount(toBigDecimal(ocrItem.getAmount()));
 
-        item = itemRepository.save(item);
+        items.add(item);
 
         if (ocrItem.getChildren() != null) {
             for (ReceiptItem childOcr : ocrItem.getChildren()) {
-                saveOcrItemHierarchy(childOcr, item, receipt, order);
+                mapOcrItemHierarchy(childOcr, item.getId(), items, order);
             }
         }
     }
@@ -127,9 +124,7 @@ public class ReceiptServiceImpl implements ReceiptService {
         ReceiptEntity receipt = receiptRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Receipt not found: " + id));
 
-        List<ReceiptItemEntity> items = itemRepository.findByReceiptIdOrderBySortOrderAsc(id);
-
-        return mapToDto(receipt, items);
+        return mapToDto(receipt);
     }
 
     @Override
@@ -153,18 +148,24 @@ public class ReceiptServiceImpl implements ReceiptService {
         receipt.setOtherFees(updated.getOtherFees());
         receipt.setTotal(updated.getTotal());
 
-        receipt = receiptRepository.save(receipt);
-
-        // Delete all old items and recreate
-        itemRepository.deleteByReceiptId(id);
-
-        AtomicInteger order = new AtomicInteger(0);
-        if (updated.getItems() != null) {
-            for (ReceiptItemDto dtoItem : updated.getItems()) {
-                saveDtoItemHierarchy(dtoItem, null, receipt, order);
+        if (updated.getResponseData() != null) {
+            for (ReceiptItemDto dtoItem : updated.getResponseData()) {
+                if (dtoItem.getId() == null) {
+                    dtoItem.setId(UUID.randomUUID());
+                }
+                if (dtoItem.getKind() == ItemKind.MAIN && (dtoItem.getName() == null || dtoItem.getName().isBlank())) {
+                    throw new IllegalArgumentException("MAIN item name must not be blank");
+                }
+                if (dtoItem.getQuantity() != null && dtoItem.getQuantity().compareTo(BigDecimal.ZERO) < 0) {
+                    throw new IllegalArgumentException("Quantity cannot be negative");
+                }
             }
+            receipt.setResponseData(updated.getResponseData());
+        } else {
+            receipt.setResponseData(new ArrayList<>());
         }
 
+        receipt = receiptRepository.save(receipt);
         return getReceipt(id);
     }
 
@@ -184,41 +185,9 @@ public class ReceiptServiceImpl implements ReceiptService {
         return getReceipt(id);
     }
 
-    private void saveDtoItemHierarchy(ReceiptItemDto dtoItem, ReceiptItemEntity parent, ReceiptEntity receipt,
-            AtomicInteger order) {
-
-        if (dtoItem.getKind() == ItemKind.MAIN && (dtoItem.getName() == null || dtoItem.getName().isBlank())) {
-            throw new IllegalArgumentException("MAIN item name must not be blank");
-        }
-        if (dtoItem.getQuantity() != null && dtoItem.getQuantity().compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Quantity cannot be negative");
-        }
-
-        ReceiptItemEntity item = new ReceiptItemEntity();
-        item.setReceipt(receipt);
-        item.setParentItem(parent);
-        item.setSortOrder(order.getAndIncrement());
-
-        item.setKind(dtoItem.getKind() != null ? dtoItem.getKind() : ItemKind.MAIN);
-        item.setAdjustmentType(dtoItem.getAdjustmentType());
-        item.setName(dtoItem.getName());
-        item.setQuantity(dtoItem.getQuantity());
-        item.setUnitPrice(dtoItem.getUnitPrice());
-        item.setPrice(dtoItem.getPrice());
-        item.setAmount(dtoItem.getAmount());
-
-        item = itemRepository.save(item);
-
-        if (dtoItem.getChildren() != null) {
-            for (ReceiptItemDto childDto : dtoItem.getChildren()) {
-                saveDtoItemHierarchy(childDto, item, receipt, order);
-            }
-        }
-    }
-
     // --- Mapper methods ---
 
-    private ReceiptDto mapToDto(ReceiptEntity entity, List<ReceiptItemEntity> items) {
+    private ReceiptDto mapToDto(ReceiptEntity entity) {
         ReceiptDto dto = new ReceiptDto();
         dto.setId(entity.getId());
         dto.setStatus(entity.getStatus());
@@ -232,50 +201,8 @@ public class ReceiptServiceImpl implements ReceiptService {
         dto.setOtherFees(entity.getOtherFees());
         dto.setTotal(entity.getTotal());
 
-        // Build hierarchy map
-        List<ReceiptItemDto> mainItems = new ArrayList<>();
-        java.util.Map<UUID, ReceiptItemDto> dtoMap = new java.util.HashMap<>();
+        dto.setResponseData(entity.getResponseData() != null ? entity.getResponseData() : new ArrayList<>());
 
-        // First pass: create DTOs
-        for (ReceiptItemEntity itemEntity : items) {
-            ReceiptItemDto itemDto = mapItemToDto(itemEntity);
-            dtoMap.put(itemDto.getId(), itemDto);
-        }
-
-        // Second pass: link standard
-        for (ReceiptItemEntity itemEntity : items) {
-            ReceiptItemDto itemDto = dtoMap.get(itemEntity.getId());
-            if (itemEntity.getParentItem() == null) {
-                mainItems.add(itemDto);
-            } else {
-                ReceiptItemDto parentDto = dtoMap.get(itemEntity.getParentItem().getId());
-                if (parentDto != null) {
-                    parentDto.addChild(itemDto);
-                    itemDto.setParentId(parentDto.getId());
-                } else {
-                    mainItems.add(itemDto); // fallback
-                }
-            }
-        }
-
-        dto.setItems(mainItems);
-        return dto;
-    }
-
-    private ReceiptItemDto mapItemToDto(ReceiptItemEntity entity) {
-        ReceiptItemDto dto = new ReceiptItemDto();
-        dto.setId(entity.getId());
-        if (entity.getParentItem() != null) {
-            dto.setParentId(entity.getParentItem().getId());
-        }
-        dto.setKind(entity.getKind());
-        dto.setAdjustmentType(entity.getAdjustmentType());
-        dto.setName(entity.getName());
-        dto.setQuantity(entity.getQuantity());
-        dto.setUnitPrice(entity.getUnitPrice());
-        dto.setPrice(entity.getPrice());
-        dto.setAmount(entity.getAmount());
-        dto.setSortOrder(entity.getSortOrder());
         return dto;
     }
 }

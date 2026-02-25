@@ -3,9 +3,9 @@ spring:
     name: receipt-ocr
 
   datasource:
-    url: localhost:jdbc:postgresql://localhost:5432/receiptocr
-    username: ${DB_USER:postgres}
-    password: ${DB_PASSWORD:postgres}
+    url: jdbc:postgresql://localhost:5432/receiptocr
+    username: ${DB_USER:hafis}
+    password: ${DB_PASSWORD:hafis}
     driver-class-name: org.postgresql.Driver
 
   jpa:
