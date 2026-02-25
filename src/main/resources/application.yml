@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: receipt-ocr
+
+  datasource:
+    url: localhost:jdbc:postgresql://localhost:5432/receiptocr
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: true
+
+  flyway:
+    enabled: true
+
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+server:
+  port: 8080
+
+logging:
+  level:
+    com.example.receiptocr: DEBUG
+    com.google.cloud: WARN
+
+GCP_PROJECT_ID: project-c2dfa203-fdd1-46a9-ad6
+GCP_LOCATION: us
+GCP_PROCESSOR_ID: 7a5f77be338b4d9b
